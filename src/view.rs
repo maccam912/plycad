@@ -1,8 +1,9 @@
-use egui::{Color32, Pos2, Rect, Stroke, StrokeKind, Vec2};
+use egui::{Color32, Key, KeyboardShortcut, Modifiers, Pos2, Rect, Stroke, StrokeKind, Vec2};
 
 use crate::model::{AppModel, ViewMode};
 
-pub(crate) enum MenuAction {
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum AppAction {
     New,
     Load,
     Save,
@@ -10,31 +11,65 @@ pub(crate) enum MenuAction {
     Exit,
 }
 
-pub(crate) fn show_menu_bar(ui: &mut egui::Ui, model: &mut AppModel) -> Option<MenuAction> {
+impl AppAction {
+    const FILE_ACTIONS: &'static [Self] = &[
+        Self::New,
+        Self::Load,
+        Self::Save,
+        #[cfg(not(target_arch = "wasm32"))]
+        Self::Exit,
+    ];
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::New => "New",
+            Self::Load => "Load",
+            Self::Save => "Save",
+            #[cfg(not(target_arch = "wasm32"))]
+            Self::Exit => "Exit",
+        }
+    }
+
+    fn primary_shortcut(self) -> Option<KeyboardShortcut> {
+        let command = Modifiers::COMMAND;
+
+        match self {
+            Self::New => Some(KeyboardShortcut::new(command, Key::N)),
+            Self::Load => Some(KeyboardShortcut::new(command, Key::O)),
+            Self::Save => Some(KeyboardShortcut::new(command, Key::S)),
+            #[cfg(not(target_arch = "wasm32"))]
+            Self::Exit => Some(KeyboardShortcut::new(command, Key::Q)),
+        }
+    }
+}
+
+pub(crate) fn shortcut_action(ctx: &egui::Context) -> Option<AppAction> {
+    ctx.input_mut(|input| {
+        for action in AppAction::FILE_ACTIONS {
+            let Some(shortcut) = action.primary_shortcut() else {
+                continue;
+            };
+
+            if input.consume_shortcut(&shortcut) {
+                return Some(*action);
+            }
+        }
+
+        None
+    })
+}
+
+pub(crate) fn show_menu_bar(ui: &mut egui::Ui, model: &mut AppModel) -> Option<AppAction> {
     let mut action = None;
 
     egui::Panel::top("menu_bar").show_inside(ui, |ui| {
         egui::MenuBar::new().ui(ui, |ui| {
             ui.menu_button("File", |ui| {
-                if ui.button("New").clicked() {
-                    action = Some(MenuAction::New);
-                    ui.close();
-                }
-
-                if ui.button("Load").clicked() {
-                    action = Some(MenuAction::Load);
-                    ui.close();
-                }
-
-                if ui.button("Save").clicked() {
-                    action = Some(MenuAction::Save);
-                    ui.close();
-                }
-
-                #[cfg(not(target_arch = "wasm32"))]
-                if ui.button("Exit").clicked() {
-                    action = Some(MenuAction::Exit);
-                    ui.close();
+                for file_action in AppAction::FILE_ACTIONS {
+                    if action_button(ui, *file_action) {
+                        action = Some(*file_action);
+                        ui.close();
+                    }
                 }
             });
             ui.menu_button("Edit", |_ui| {});
@@ -55,6 +90,16 @@ pub(crate) fn show_menu_bar(ui: &mut egui::Ui, model: &mut AppModel) -> Option<M
     });
 
     action
+}
+
+fn action_button(ui: &mut egui::Ui, action: AppAction) -> bool {
+    let mut button = egui::Button::new(action.label());
+
+    if let Some(shortcut) = action.primary_shortcut() {
+        button = button.shortcut_text(ui.ctx().format_shortcut(&shortcut));
+    }
+
+    ui.add(button).clicked()
 }
 
 pub(crate) fn show_debug_panel(ui: &mut egui::Ui, model: &AppModel) {
@@ -173,6 +218,28 @@ mod tests {
 
         assert_eq!(model.view, ViewMode::Sketch);
         assert!(!model.debug);
+    }
+
+    #[test]
+    fn file_actions_have_common_keyboard_shortcuts() {
+        assert_eq!(
+            AppAction::New.primary_shortcut(),
+            Some(KeyboardShortcut::new(Modifiers::COMMAND, Key::N))
+        );
+        assert_eq!(
+            AppAction::Load.primary_shortcut(),
+            Some(KeyboardShortcut::new(Modifiers::COMMAND, Key::O))
+        );
+        assert_eq!(
+            AppAction::Save.primary_shortcut(),
+            Some(KeyboardShortcut::new(Modifiers::COMMAND, Key::S))
+        );
+
+        #[cfg(not(target_arch = "wasm32"))]
+        assert_eq!(
+            AppAction::Exit.primary_shortcut(),
+            Some(KeyboardShortcut::new(Modifiers::COMMAND, Key::Q))
+        );
     }
 
     #[test]

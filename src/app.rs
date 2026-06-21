@@ -2,7 +2,7 @@
 use std::{cell::RefCell, rc::Rc};
 
 use crate::model::AppModel;
-use crate::view::{self, MenuAction};
+use crate::view::{self, AppAction};
 
 #[derive(Default)]
 pub struct PlycadApp {
@@ -56,6 +56,22 @@ impl PlycadApp {
     fn apply_loaded_model(&mut self, mut model: AppModel) {
         model.debug = self.model.debug;
         self.model = model;
+    }
+
+    fn run_action(&mut self, action: AppAction, ctx: &egui::Context) {
+        match action {
+            AppAction::New => self.reset(),
+            #[cfg(not(target_arch = "wasm32"))]
+            AppAction::Load => self.load_with_dialog(),
+            #[cfg(target_arch = "wasm32")]
+            AppAction::Load => self.load_with_dialog(ctx),
+            #[cfg(not(target_arch = "wasm32"))]
+            AppAction::Save => self.save_with_dialog(),
+            #[cfg(target_arch = "wasm32")]
+            AppAction::Save => self.save_with_dialog(ctx),
+            #[cfg(not(target_arch = "wasm32"))]
+            AppAction::Exit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+        }
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -182,20 +198,10 @@ impl eframe::App for PlycadApp {
         #[cfg(target_arch = "wasm32")]
         self.process_file_events();
 
-        let menu_action = view::show_menu_bar(ui, &mut self.model);
-        match menu_action {
-            Some(MenuAction::New) => self.reset(),
-            #[cfg(not(target_arch = "wasm32"))]
-            Some(MenuAction::Load) => self.load_with_dialog(),
-            #[cfg(target_arch = "wasm32")]
-            Some(MenuAction::Load) => self.load_with_dialog(ui.ctx()),
-            #[cfg(not(target_arch = "wasm32"))]
-            Some(MenuAction::Save) => self.save_with_dialog(),
-            #[cfg(target_arch = "wasm32")]
-            Some(MenuAction::Save) => self.save_with_dialog(ui.ctx()),
-            #[cfg(not(target_arch = "wasm32"))]
-            Some(MenuAction::Exit) => ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close),
-            None => {}
+        let action =
+            view::show_menu_bar(ui, &mut self.model).or_else(|| view::shortcut_action(ui.ctx()));
+        if let Some(action) = action {
+            self.run_action(action, ui.ctx());
         }
 
         if self.model.debug {
