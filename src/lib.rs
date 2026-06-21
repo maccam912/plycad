@@ -1,41 +1,98 @@
 use egui::{Color32, Pos2, Rect, Stroke, StrokeKind, Vec2};
 
 pub struct PlycadApp {
-    tool: Tool,
+    view: ViewMode,
+    debug: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Tool {
-    Select,
-    Pan,
+enum ViewMode {
+    Sketch,
+    Layout,
+    Mate,
+    Preview,
+    Export,
+}
+
+impl ViewMode {
+    const ALL: [Self; 5] = [
+        Self::Sketch,
+        Self::Layout,
+        Self::Mate,
+        Self::Preview,
+        Self::Export,
+    ];
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Sketch => "Sketch",
+            Self::Layout => "Layout",
+            Self::Mate => "Mate",
+            Self::Preview => "Preview",
+            Self::Export => "Export",
+        }
+    }
 }
 
 impl PlycadApp {
     pub fn new(_cc: &eframe::CreationContext<'_>) -> Self {
-        Self { tool: Tool::Select }
+        Self::default()
+    }
+
+    fn reset(&mut self) {
+        *self = Self::default();
+    }
+}
+
+impl Default for PlycadApp {
+    fn default() -> Self {
+        Self {
+            view: ViewMode::Sketch,
+            debug: false,
+        }
     }
 }
 
 impl eframe::App for PlycadApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        egui::Panel::top("top_bar").show_inside(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.heading("PlyCAD");
-                ui.separator();
-                ui.selectable_value(&mut self.tool, Tool::Select, "Select");
-                ui.selectable_value(&mut self.tool, Tool::Pan, "Pan");
+        egui::Panel::top("menu_bar").show_inside(ui, |ui| {
+            egui::MenuBar::new().ui(ui, |ui| {
+                ui.menu_button("File", |ui| {
+                    if ui.button("New").clicked() {
+                        self.reset();
+                        ui.close();
+                    }
+
+                    #[cfg(not(target_arch = "wasm32"))]
+                    if ui.button("Exit").clicked() {
+                        ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
+                });
+                ui.menu_button("Edit", |_ui| {});
+                ui.menu_button("View", |ui| {
+                    for view in ViewMode::ALL {
+                        if ui
+                            .selectable_value(&mut self.view, view, view.label())
+                            .clicked()
+                        {
+                            ui.close();
+                        }
+                    }
+                });
+                ui.menu_button("Help", |ui| {
+                    ui.checkbox(&mut self.debug, "Debug");
+                });
             });
         });
 
-        egui::Panel::left("left_panel")
-            .resizable(false)
-            .default_size(180.0)
-            .show_inside(ui, |ui| {
-                ui.heading("Scene");
-                ui.label("No document loaded");
-                ui.separator();
-                ui.label(format!("Tool: {:?}", self.tool));
-            });
+        if self.debug {
+            egui::Panel::bottom("debug_panel")
+                .resizable(true)
+                .default_size(140.0)
+                .show_inside(ui, |ui| {
+                    self.show_debug_panel(ui);
+                });
+        }
 
         egui::CentralPanel::default().show_inside(ui, |ui| {
             let available = ui.available_size();
@@ -43,6 +100,30 @@ impl eframe::App for PlycadApp {
             draw_workspace(ui, rect);
         });
     }
+}
+
+impl PlycadApp {
+    fn show_debug_panel(&self, ui: &mut egui::Ui) {
+        ui.heading("Debug");
+        ui.separator();
+
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            egui::CollapsingHeader::new("PlycadApp")
+                .default_open(true)
+                .show(ui, |ui| {
+                    debug_state_row(ui, "view", self.view.label());
+                    debug_state_row(ui, "debug", self.debug.to_string());
+                });
+        });
+    }
+}
+
+fn debug_state_row(ui: &mut egui::Ui, name: &str, value: impl std::fmt::Display) {
+    ui.horizontal(|ui| {
+        ui.monospace(name);
+        ui.label("=");
+        ui.monospace(value.to_string());
+    });
 }
 
 fn draw_workspace(ui: &egui::Ui, rect: Rect) {
