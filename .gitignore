@@ -1,2 +1,10 @@
 /target
 /dist
+
+# Test and coverage artifacts
+/proptest-regressions/
+*.profraw
+*.profdata
+/coverage/
+/lcov.info
+/cobertura.xml
